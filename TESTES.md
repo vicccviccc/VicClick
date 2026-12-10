@@ -14,3 +14,6 @@ Antes de usar em outros aplicativos, teste com uma janela vazia e não sensível
 10. Salve preferências, reabra o aplicativo e confira o tema e os atalhos.
 
 Os testes automatizados validam o modelo de dados e o tamanho das estruturas Win32. Não substituem estes testes interativos.
+
+11. Teste a mesma macro em uma janela de texto com entrada padrão e legada. Confira o pressionamento e a soltura das teclas e o F12. O modo legado deve voltar a ficar desligado após fechar o Recorder.
+12. Grave intervalos distintos entre ações e reproduza em 0,5×, 1× e 2×. Verifique se o tempo entre eventos não é comprimido.

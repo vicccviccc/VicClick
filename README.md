@@ -41,3 +41,5 @@ Não há conta, servidor próprio ou envio de gravações. As macros são salvas
 O cenário de rota é original, inspirado em RPGs de portáteis, sem sprites ou logos oficiais.
 
 A reprodução de teclas usa scan codes pela API SendInput quando disponíveis. Isso não garante compatibilidade com todos os programas e não altera as restrições de entrada do Windows.
+
+O gravador tem um modo opcional de entrada legada para aplicações desktop autorizadas (`keybd_event` e `mouse_event`). O padrão continua sendo SendInput; o modo legado não confirma a entrega das entradas, e não é salvo nas preferências. Os intervalos da macro são preservados mesmo com atrasos de agendamento; a duração real pode aumentar ligeiramente.

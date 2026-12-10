@@ -29,6 +29,7 @@ pub struct Settings {
     pub record_move: bool, pub record_click: bool,
     #[serde(skip)] pub record_keys: bool,
     #[serde(skip)] pub allow_keys: bool,
+    #[serde(skip)] pub legacy_input: bool,
     pub speed: f32, pub macro_infinite: bool, pub macro_repeats: u32,
     pub macro_pause: u32, pub theme: Theme, pub top: bool,
 }
@@ -36,7 +37,7 @@ impl Default for Settings {
     fn default() -> Self { Self { hours:0, minutes:0, seconds:0, millis:100, random:false, variation:40,
         button:MouseButton::Left, double:false, infinite:true, repeats:1, fixed:false, x:0, y:0,
         click_key:0x75, record_key:0x76, play_key:0x77, recorder_open:false, hotkeys_paused:false, record_move:true, record_click:true,
-        record_keys:false, allow_keys:false, speed:1.0, macro_infinite:false, macro_repeats:1, macro_pause:1000,
+        record_keys:false, allow_keys:false, legacy_input:false, speed:1.0, macro_infinite:false, macro_repeats:1, macro_pause:1000,
         theme:Theme::Route, top:false } }
 }
 impl Settings {
@@ -56,6 +57,10 @@ impl Settings {
         let delta = (*rng % (2 * span + 1) as u64) as i64 - span;
         Duration::from_millis((base + delta).max(10) as u64)
     }
+}
+// Calcula o intervalo relativo sem perder o tempo entre eventos.
+pub fn scaled_gap(from:u64,to:u64,speed:f32)->Duration {
+    Duration::from_secs_f64(to.saturating_sub(from) as f64 / 1000.0 / speed.clamp(0.25,4.0) as f64)
 }
 pub fn key_name(k:u8) -> String { format!("F{}", k.saturating_sub(0x70) + 1) }
 pub fn allowed_key(k:u8) -> bool {
@@ -90,6 +95,8 @@ impl Macro {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn macro_gaps(){assert_eq!(scaled_gap(100,200,1.0),Duration::from_millis(100));assert_eq!(scaled_gap(100,200,2.0),Duration::from_millis(50));assert_eq!(scaled_gap(100,100,1.0),Duration::ZERO);}
+    #[test] fn legacy_is_opt_in(){let s=Settings{legacy_input:true,..Default::default()};let n:Settings=serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();assert!(!n.legacy_input);}
     #[test] fn interval() { let s=Settings {hours:1,minutes:2,seconds:3,millis:4,..Default::default()}; assert_eq!(s.interval_ms(),3_723_004); assert_eq!(Settings{millis:0,..Default::default()}.interval_ms(),10); }
     #[test] fn random_limits() { let s=Settings{random:true,..Default::default()}; let mut seed=12345; for _ in 0..1000 {assert!((60..=140).contains(&s.next_delay(&mut seed).as_millis()));} }
     #[test] fn distinct_hotkeys() { assert!(Settings::default().valid().is_ok()); assert!(Settings{click_key:0x76,..Default::default()}.valid().is_err()); }

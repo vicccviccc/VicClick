@@ -12,6 +12,8 @@ extern "system" {
     fn SetCursorPos(x:i32,y:i32)->i32;
     fn SendInput(count:u32,inputs:*const Input,size:i32)->u32;
     fn MapVirtualKeyW(code:u32,map_type:u32)->u32;
+    fn keybd_event(vk:u8,scan:u8,flags:u32,extra:usize);
+    fn mouse_event(flags:u32,dx:u32,dy:u32,data:u32,extra:usize);
 }
 pub fn down(vk:u8)->bool { unsafe { GetAsyncKeyState(vk as i32) < 0 } }
 pub fn cursor()->Option<(i32,i32)> { let mut p=Point{x:0,y:0}; if unsafe{GetCursorPos(&mut p)}!=0 {Some((p.x,p.y))} else {None} }
@@ -39,9 +41,28 @@ pub fn key(vk:u8,down:bool)->Result<(),String> {
     let mapped=unsafe{MapVirtualKeyW(vk as u32,4)};
     send(&[Input{kind:1,data:InputData{key:keyboard_input(vk,down,mapped)}}])
 }
+// Modo legado opcional: APIs Win32 documentadas, sem privilégios adicionais.
+// Essas funções não retornam confirmação de entrega.
+pub fn macro_key(vk:u8,down:bool,legacy:bool)->Result<(),String>{
+    if !legacy {return key(vk,down);}
+    let mapped=unsafe{MapVirtualKeyW(vk as u32,4)};
+    let (scan,flags)=legacy_key_fields(mapped,down);
+    unsafe{keybd_event(vk,scan,flags,0);}
+    Ok(())
+}
+fn legacy_key_fields(mapped:u32,down:bool)->(u8,u32){
+    (mapped as u8,(if down{0}else{2}) | (if mapped>>8==0xE0{1}else{0}))
+}
+pub fn macro_mouse(button:MouseButton,down:bool,legacy:bool)->Result<(),String>{
+    if !legacy{return mouse(button,down);}
+    let flags=unsafe{mouse_input(button,down).data.mouse.flags};
+    unsafe{mouse_event(flags,0,0,0,0);}
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn legacy_flags(){assert_eq!(legacy_key_fields(0x13,true),(0x13,0));assert_eq!(legacy_key_fields(0x13,false),(0x13,2));assert_eq!(legacy_key_fields(0xE04D,false),(0x4D,3));}
     #[test] fn input_layout(){assert_eq!(std::mem::size_of::<Input>(),if cfg!(target_pointer_width="64"){40}else{28});}
     #[test] fn scan_press_release(){let a=keyboard_input(0x52,true,0x13);let b=keyboard_input(0x52,false,0x13);assert_eq!((a.vk,a.scan,a.flags),(0,0x13,8));assert_eq!((b.vk,b.scan,b.flags),(0,0x13,10));}
     #[test] fn extended_scan(){let k=keyboard_input(0x27,false,0xE04D);assert_eq!((k.vk,k.scan,k.flags),(0,0x4D,11));}

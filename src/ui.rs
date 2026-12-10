@@ -122,6 +122,7 @@ impl VicClick {
                     ui.radio_value(&mut self.settings.macro_infinite,true,"Até interromper");
                     ui.horizontal(|ui|{ui.label("Pausa entre repetições");ui.add(egui::DragValue::new(&mut self.settings.macro_pause).range(0..=60000).suffix(" ms"));});
                     ui.checkbox(&mut self.settings.allow_keys,"Permitir reprodução de teclas");
+                    ui.checkbox(&mut self.settings.legacy_input,"Entrada legada (compatibilidade)").on_hover_text("APIs antigas do Windows. Não confirmam a entrega dos eventos.");
                 });
                 ui.horizontal(|ui|{
                     if ui.button("Abrir macro").clicked(){self.open_macro();}
@@ -200,7 +201,7 @@ impl eframe::App for VicClick {
             });
         }
         if !self.recorder&&self.settings.recorder_open{
-            self.settings.record_keys=false;self.settings.allow_keys=false;
+            self.settings.record_keys=false;self.settings.allow_keys=false;self.settings.legacy_input=false;
             if matches!(s.mode,Mode::Record|Mode::Play){self.action(Action::Stop);}
         }
         self.settings.recorder_open=self.recorder;

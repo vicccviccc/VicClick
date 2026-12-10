@@ -35,17 +35,17 @@ impl Drop for Engine {fn drop(&mut self){self.send(Action::Quit);if let Some(w)=
 
 struct Click { s:Settings, next:Instant, total:u64, second:bool, start:Instant, rng:u64 }
 struct Record { s:Settings, ready:Instant, start:Option<Instant>, events:Vec<Event>, pos:Option<(i32,i32)>, keys:[bool;256], buttons:[bool;3] }
-struct Playback { s:Settings, data:Macro, start:Instant, index:usize, cycles:u64, held_keys:[bool;256], held_buttons:[bool;3] }
+struct Playback { s:Settings, data:Macro, start:Instant, next:Instant, index:usize, cycles:u64, held_keys:[bool;256], held_buttons:[bool;3] }
 impl Playback {
     fn release(&mut self) {
-        for button in MouseButton::ALL {let i=button.index();if self.held_buttons[i]{let _=win::mouse(button,false);self.held_buttons[i]=false;}}
-        for (vk,held) in self.held_keys.iter_mut().enumerate(){if *held {let _=win::key(vk as u8,false);*held=false;}}
+        for button in MouseButton::ALL {let i=button.index();if self.held_buttons[i]{let _=win::macro_mouse(button,false,self.s.legacy_input);self.held_buttons[i]=false;}}
+        for (vk,held) in self.held_keys.iter_mut().enumerate(){if *held {let _=win::macro_key(vk as u8,false,self.s.legacy_input);*held=false;}}
     }
     fn emit(&mut self,kind:&EventKind)->Result<(),String>{
         match *kind {
             EventKind::Move{x,y}=>win::move_to(x,y),
-            EventKind::Mouse{button,down}=>{win::mouse(button,down)?;self.held_buttons[button.index()]=down;Ok(())},
-            EventKind::Key{vk,down}=>{win::key(vk,down)?;self.held_keys[vk as usize]=down;Ok(())},
+            EventKind::Mouse{button,down}=>{win::macro_mouse(button,down,self.s.legacy_input)?;self.held_buttons[button.index()]=down;Ok(())},
+            EventKind::Key{vk,down}=>{win::macro_key(vk,down,self.s.legacy_input)?;self.held_keys[vk as usize]=down;Ok(())},
         }
     }
 }
@@ -96,7 +96,9 @@ impl Worker {
                         self.active=Active::Record(Box::new(Record{s,ready:now+Duration::from_secs(1),start:None,events:vec![],pos:None,keys:[false;256],buttons:[false;3]}));self.announce(Mode::Record,"Gravação começa em 1 segundo. F12 encerra.");},
                     Action::Play=>{if !s.recorder_open {self.announce(Mode::Idle,"Abra o gravador para reproduzir.");return true;}let data=self.saved.lock().unwrap().clone();if data.events.is_empty(){self.announce(Mode::Idle,"Grave ou abra uma macro primeiro.");return true;}if let Err(e)=data.validate(){self.announce(Mode::Idle,e);return true;}
                         if data.has_keys()&&!s.allow_keys{self.announce(Mode::Idle,"Habilite explicitamente a reprodução de teclas.");return true;}
-                        self.active=Active::Play(Box::new(Playback{s,data,start:now+Duration::from_secs(1),index:0,cycles:0,held_keys:[false;256],held_buttons:[false;3]}));self.announce(Mode::Play,"Reprodução começa em 1 segundo. F12 interrompe.");},
+                        let start=now+Duration::from_secs(1);
+                        let next=start+scaled_gap(0,data.events[0].at_ms,s.speed);
+                        self.active=Active::Play(Box::new(Playback{s,data,start,next,index:0,cycles:0,held_keys:[false;256],held_buttons:[false;3]}));self.announce(Mode::Play,"Reprodução começa em 1 segundo. F12 interrompe.");},
                     _=>{}
                 }
             },
@@ -142,14 +144,20 @@ impl Worker {
                 if now<p.start{Active::Play(p)}else{
                     let at=(now.duration_since(p.start).as_secs_f64()*1000.0*p.s.speed as f64) as u64;
                     let mut err=None;let mut batch=0;
-                    while p.index<p.data.events.len()&&p.data.events[p.index].at_ms<=at&&batch<64 {
+                    // Preserve os intervalos reais, mesmo se o agendador atrasar.
+                    // Eventos simultâneos continuam juntos, mas não comprimimos um intervalo gravado.
+                    while p.index<p.data.events.len()&&Instant::now()>=p.next&&batch<64 {
                         if win::down(STOP_KEY){err=Some("Parada de emergência (F12)".into());break;}
-                        let kind=p.data.events[p.index].kind;if let Err(e)=p.emit(&kind){err=Some(e);break;}p.index+=1;batch+=1;
+                        let event=p.data.events[p.index];
+                        if let Err(e)=p.emit(&event.kind){err=Some(e);break;}
+                        p.index+=1;batch+=1;
+                        let following=p.data.events.get(p.index).map(|e|e.at_ms).unwrap_or(p.data.duration_ms);
+                        p.next=Instant::now()+scaled_gap(event.at_ms,following,p.s.speed);
                     }
                     if let Some(e)=err{p.release();self.announce(Mode::Idle,e);Active::Idle}else{
                         {let mut v=self.view.lock().unwrap();v.count=p.cycles;v.event_count=p.index;v.elapsed_ms=at.min(p.data.duration_ms);v.message="Reproduzindo — F12 interrompe".into();}
-                        if p.index==p.data.events.len()&&at>=p.data.duration_ms{p.release();p.cycles+=1;self.view.lock().unwrap().count=p.cycles;
-                            if !p.s.macro_infinite&&p.cycles>=p.s.macro_repeats as u64{self.announce(Mode::Idle,"Reprodução concluída");Active::Idle}else{p.index=0;p.start=now+Duration::from_millis((p.s.macro_pause as u64).max(10));Active::Play(p)}
+                        if p.index==p.data.events.len()&&Instant::now()>=p.next{p.release();p.cycles+=1;self.view.lock().unwrap().count=p.cycles;
+                            if !p.s.macro_infinite&&p.cycles>=p.s.macro_repeats as u64{self.announce(Mode::Idle,"Reprodução concluída");Active::Idle}else{p.index=0;p.start=Instant::now()+Duration::from_millis((p.s.macro_pause as u64).max(10));p.next=p.start+scaled_gap(0,p.data.events[0].at_ms,p.s.speed);Active::Play(p)}
                         }else{Active::Play(p)}
                     }
                 }
@@ -157,6 +165,12 @@ impl Worker {
         }
     }
     fn run(mut self,rx:mpsc::Receiver<Action>){
-        loop {match rx.recv_timeout(Duration::from_millis(5)){Ok(a)=>{if !self.command(a){break;}},Err(mpsc::RecvTimeoutError::Timeout)=>{},Err(mpsc::RecvTimeoutError::Disconnected)=>{self.stop("Encerrado");break;}}self.hotkeys();self.tick();}
+        loop {
+            let timeout=match &self.active {
+                Active::Play(p)=>p.next.saturating_duration_since(Instant::now()).min(Duration::from_millis(5)),
+                Active::Idle=>Duration::from_millis(10),
+                _=>Duration::from_millis(5),
+            };
+            match rx.recv_timeout(timeout){Ok(a)=>{if !self.command(a){break;}},Err(mpsc::RecvTimeoutError::Timeout)=>{},Err(mpsc::RecvTimeoutError::Disconnected)=>{self.stop("Encerrado");break;}}self.hotkeys();self.tick();}
     }
 }
