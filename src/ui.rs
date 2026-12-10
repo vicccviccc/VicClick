@@ -25,7 +25,7 @@ impl VicClick {
         let idle=s.mode==Mode::Idle;
         ui.horizontal(|ui|{
             ui.heading(RichText::new("VicClick").size(25.0).strong().color(self.accent()));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(RichText::new("v0.1.0").weak());});
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))).weak());});
         });
         self.status_line(ui,s);
         if self.settings.theme==Theme::Route{theme::route(ui,!idle);}

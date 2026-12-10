@@ -39,3 +39,5 @@ O aplicativo usa SendInput. Alguns programas bloqueiam entradas simuladas, espec
 Não há conta, servidor próprio ou envio de gravações. As macros são salvas somente quando solicitado. A captura de teclas é opcional, fica desligada ao abrir o aplicativo e só ocorre durante uma gravação iniciada pelo usuário. Nunca grave senhas. Use somente em atividades autorizadas.
 
 O cenário de rota é original, inspirado em RPGs de portáteis, sem sprites ou logos oficiais.
+
+A reprodução de teclas usa scan codes pela API SendInput quando disponíveis. Isso não garante compatibilidade com todos os programas e não altera as restrições de entrada do Windows.

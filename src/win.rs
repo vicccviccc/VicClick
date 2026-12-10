@@ -11,6 +11,7 @@ extern "system" {
     fn GetCursorPos(p:*mut Point)->i32;
     fn SetCursorPos(x:i32,y:i32)->i32;
     fn SendInput(count:u32,inputs:*const Input,size:i32)->u32;
+    fn MapVirtualKeyW(code:u32,map_type:u32)->u32;
 }
 pub fn down(vk:u8)->bool { unsafe { GetAsyncKeyState(vk as i32) < 0 } }
 pub fn cursor()->Option<(i32,i32)> { let mut p=Point{x:0,y:0}; if unsafe{GetCursorPos(&mut p)}!=0 {Some((p.x,p.y))} else {None} }
@@ -22,9 +23,27 @@ fn mouse_input(button:MouseButton,down:bool)->Input {
 }
 pub fn mouse(button:MouseButton,down:bool)->Result<(),String> {send(&[mouse_input(button,down)])}
 pub fn click(button:MouseButton)->Result<(),String> { let result=send(&[mouse_input(button,true),mouse_input(button,false)]); if result.is_err(){let _=mouse(button,false);} result }
-pub fn key(vk:u8,down:bool)->Result<(),String> {
-    let extended=matches!(vk,0x21..=0x28|0x2D..=0x2E|0x6F|0xA3|0xA5);
-    let flags=(if down{0}else{2}) | (if extended{1}else{0});
-    send(&[Input{kind:1,data:InputData{key:KeyInput{vk:vk as u16,scan:0,flags,time:0,extra:0}}}])
+// A API permite representar a tecla por código de posição, mantendo SendInput.
+fn keyboard_input(vk:u8,down:bool,mapped:u32)->KeyInput {
+    let up=if down{0}else{2};
+    let prefix=mapped >> 8;
+    let scan=(mapped & 0xff) as u16;
+    if scan!=0 && (prefix==0 || prefix==0xE0) {
+        KeyInput{vk:0,scan,flags:up|0x0008|if prefix==0xE0{1}else{0},time:0,extra:0}
+    } else {
+        let extended=matches!(vk,0x21..=0x28|0x2D..=0x2E|0x6F|0xA3|0xA5);
+        KeyInput{vk:vk as u16,scan:0,flags:up|if extended{1}else{0},time:0,extra:0}
+    }
 }
-#[cfg(test)] mod tests {use super::*; #[test] fn input_layout(){assert_eq!(std::mem::size_of::<Input>(),if cfg!(target_pointer_width="64"){40}else{28});}}
+pub fn key(vk:u8,down:bool)->Result<(),String> {
+    let mapped=unsafe{MapVirtualKeyW(vk as u32,4)};
+    send(&[Input{kind:1,data:InputData{key:keyboard_input(vk,down,mapped)}}])
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn input_layout(){assert_eq!(std::mem::size_of::<Input>(),if cfg!(target_pointer_width="64"){40}else{28});}
+    #[test] fn scan_press_release(){let a=keyboard_input(0x52,true,0x13);let b=keyboard_input(0x52,false,0x13);assert_eq!((a.vk,a.scan,a.flags),(0,0x13,8));assert_eq!((b.vk,b.scan,b.flags),(0,0x13,10));}
+    #[test] fn extended_scan(){let k=keyboard_input(0x27,false,0xE04D);assert_eq!((k.vk,k.scan,k.flags),(0,0x4D,11));}
+    #[test] fn unmapped_fallback(){let k=keyboard_input(0x52,false,0);assert_eq!((k.vk,k.scan,k.flags),(0x52,0,2));}
+}

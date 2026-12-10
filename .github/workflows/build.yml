@@ -19,6 +19,6 @@ jobs:
       - name: Arquivo para teste
         uses: actions/upload-artifact@v4
         with:
-          name: VicClick-0.1.0-Windows-x64
+          name: VicClick-0.1.1-Windows-x64
           path: target/release/vicclick.exe
           if-no-files-found: error
