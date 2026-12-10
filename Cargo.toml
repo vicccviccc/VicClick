@@ -1,0 +1,18 @@
+[package]
+name = "vicclick"
+version = "0.1.0"
+edition = "2021"
+description = "AutoClicker e gravador de macros para Windows"
+
+[dependencies]
+serde = { version = "=1.0.219", features = ["derive"] }
+serde_json = "=1.0.140"
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "glow"] }
+rfd = "=0.15.3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
